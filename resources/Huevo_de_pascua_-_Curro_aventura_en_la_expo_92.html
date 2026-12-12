@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Curro: Aventura en la Expo '92</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0f172a;
+            font-family: 'Press Start 2P', monospace;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+        }
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            aspect-ratio: 16 / 9;
+            max-height: 100vh;
+            background: #38bdf8;
+            border: 4px solid #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 0 4px #1e293b;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+        /* Efecto CRT sutil retro */
+        .scanlines {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.14) 50%
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 5;
+        }
+        .retro-btn {
+            background: linear-gradient(180deg, #ff3b30 0%, #c81e1e 100%);
+            border: 3px solid #ffffff;
+            box-shadow: 0 5px 0 #7f1d1d, 0 8px 15px rgba(0,0,0,0.4);
+            color: #ffffff;
+            text-shadow: 2px 2px 0 #000000;
+            transition: transform 0.08s, box-shadow 0.08s;
+            cursor: pointer;
+        }
+        .retro-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #7f1d1d, 0 3px 6px rgba(0,0,0,0.4);
+        }
+        .retro-btn-blue {
+            background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+            box-shadow: 0 5px 0 #0c4a6e, 0 8px 15px rgba(0,0,0,0.4);
+        }
+        .retro-btn-blue:active {
+            box-shadow: 0 1px 0 #0c4a6e;
+        }
+        .rainbow-bar {
+            height: 8px;
+            width: 100%;
+            background: linear-gradient(90deg, 
+                #ef4444 0%, #ef4444 20%, 
+                #f97316 20%, #f97316 40%, 
+                #eab308 40%, #eab308 60%, 
+                #22c55e 60%, #22c55e 80%, 
+                #3b82f6 80%, #3b82f6 100%
+            );
+        }
+        .pixel-shadow {
+            text-shadow: 3px 3px 0px #0f172a, -1px -1px 0px #0f172a, 1px -1px 0px #0f172a, -1px 1px 0px #0f172a;
+        }
+        .pixel-shadow-sm {
+            text-shadow: 2px 2px 0px #0f172a;
+        }
+        /* Controles táctiles */
+        .touch-pad {
+            background: rgba(255, 255, 255, 0.25);
+            border: 3px solid rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(2px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .touch-pad:active, .touch-pad.active {
+            background: rgba(255, 255, 255, 0.55);
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <!-- Lienzo principal del juego -->
+    <canvas id="gameCanvas"></canvas>
+    
+    <!-- Líneas de escaneo estilo monitor arcade de los 90 -->
+    <div class="scanlines"></div>
+
+    <!-- HUD Superior Retro -->
+    <div id="hud" class="hidden absolute top-0 left-0 right-0 z-10 p-2 sm:p-3 flex flex-wrap items-center justify-between gap-2 text-white text-[10px] sm:text-xs pointer-events-none">
+        <!-- Vidas y Sellos -->
+        <div class="flex items-center gap-2 sm:gap-4 bg-slate-900/80 border-2 border-white rounded-lg px-2.5 py-1.5 shadow-md">
+            <div id="hud-lives" class="flex items-center gap-1" title="Vidas">
+                <!-- Corazones / Mini Curros generados por JS -->
+            </div>
+            <div class="h-4 w-0.5 bg-slate-600"></div>
+            <div class="flex items-center gap-1.5 text-yellow-300">
+                <span>PASAPORTE:</span>
+                <span id="hud-stamps" class="text-white">0/5</span>
+            </div>
+        </div>
+
+        <!-- Puntos, Tiempo y Botón Audio -->
+        <div class="flex items-center gap-2 sm:gap-3 bg-slate-900/80 border-2 border-white rounded-lg px-2.5 py-1.5 shadow-md">
+            <div class="text-cyan-300">
+                PTS:<span id="hud-score" class="text-white ml-1">00000</span>
+            </div>
+            <div class="h-4 w-0.5 bg-slate-600"></div>
+            <div class="text-amber-300">
+                TIEMPO:<span id="hud-time" class="text-white ml-1">240</span>
+            </div>
+            <button id="btn-mute" class="pointer-events-auto ml-1 bg-slate-700 hover:bg-slate-600 border border-white rounded px-1.5 py-0.5 text-[10px] sm:text-xs transition" title="Silenciar / Activar sonido">
+                🔊
+            </button>
+        </div>
+    </div>
+
+    <!-- Notificación flotante de Sello recogido -->
+    <div id="stamp-toast" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 border-2 border-yellow-400 text-yellow-300 px-4 py-2 rounded-lg text-[10px] sm:text-xs text-center shadow-xl pointer-events-none transition-opacity duration-300">
+        ¡SELLO CONSEGUIDO!
+    </div>
+
+    <!-- Pantalla de Inicio -->
+    <div id="start-screen" class="absolute inset-0 z-20 flex flex-col items-center justify-between bg-gradient-to-b from-sky-500/90 via-sky-400/85 to-amber-200/90 p-4 sm:p-6 text-center">
+        <div class="rainbow-bar rounded-full border-2 border-white shadow"></div>
+        
+        <div class="my-auto flex flex-col items-center max-w-xl">
+            <div class="inline-block bg-white text-slate-900 text-[9px] sm:text-xs px-3 py-1 rounded-full border-2 border-slate-900 mb-2 shadow">
+                SEVILLA • ISLA DE LA CARTUJA • 1992
+            </div>
+            <h1 class="text-xl sm:text-3xl md:text-4xl text-white pixel-shadow leading-snug mb-1">
+                CURRO
+            </h1>
+            <h2 class="text-xs sm:text-lg md:text-xl text-yellow-300 pixel-shadow mb-4">
+                AVENTURA EN LA EXPO '92
+            </h2>
+
+            <!-- Panel de instrucciones arcade -->
+            <div class="bg-slate-900/85 border-2 border-white rounded-xl p-3 sm:p-4 text-[9px] sm:text-[11px] text-slate-100 leading-relaxed mb-5 shadow-lg w-full">
+                <p class="text-cyan-300 mb-2">¡RECORRE LA EXPO Y SELLATE EL PASAPORTE!</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
+                    <div><span class="text-yellow-300">◄ ► / A D:</span> Mover a Curro</div>
+                    <div><span class="text-yellow-300">ESPACIO / W:</span> Saltar (x2 Aleteo)</div>
+                    <div><span class="text-emerald-400">VAPOR:</span> Impulso refrescante</div>
+                    <div><span class="text-rose-400">SALTA ENCIMA:</span> Vence enemigos</div>
+                </div>
+                <p class="mt-2.5 text-amber-200 text-center">
+                    Recoge los <span class="text-white underline">5 Sellos de Pabellones</span> y llega a la <span class="text-cyan-300">Esfera Bioclimática</span>.
+                </p>
+            </div>
+
+            <button id="btn-start" class="retro-btn text-sm sm:text-lg px-6 sm:px-8 py-3 sm:py-4 rounded-xl tracking-wider">
+                ► PULSA PARA JUGAR
+            </button>
+        </div>
+
+        <div class="text-[8px] sm:text-[10px] text-slate-900 font-bold bg-white/70 px-3 py-1 rounded-full">
+            HOMENAJE ARCADE RETRO • EXPO SEVILLA 1992
+        </div>
+    </div>
+
+    <!-- Pantalla de Victoria -->
+    <div id="win-screen" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-900/90 p-4 sm:p-6 text-center text-white">
+        <div class="rainbow-bar rounded-full border-2 border-white mb-4 max-w-md"></div>
+        <h2 class="text-lg sm:text-3xl text-yellow-300 pixel-shadow mb-2">¡ENHORABUENA, CURRO!</h2>
+        <p class="text-[10px] sm:text-xs text-cyan-200 max-w-md leading-relaxed mb-4">
+            Has llegado a la gran Esfera Bioclimática y completado la gran fiesta de la Expo '92.
+        </p>
+        <div class="bg-slate-800 border-2 border-white rounded-xl p-4 mb-5 text-xs sm:text-sm space-y-2 w-full max-w-xs">
+            <div class="flex justify-between">
+                <span class="text-slate-300">PUNTUACIÓN:</span>
+                <span id="win-score" class="text-yellow-300">0</span>
+            </div>
+            <div class="flex justify-between">
+                <span class="text-slate-300">SELLOS EXPO:</span>
+                <span id="win-stamps" class="text-emerald-400">5/5</span>
+            </div>
+            <div class="flex justify-between">
+                <span class="text-slate-300">BONUS TIEMPO:</span>
+                <span id="win-bonus" class="text-cyan-300">+0</span>
+            </div>
+        </div>
+        <button id="btn-win-restart" class="retro-btn text-xs sm:text-base px-6 py-3 rounded-xl">
+            ↺ VOLVER A JUGAR
+        </button>
+    </div>
+
+    <!-- Pantalla de Game Over -->
+    <div id="gameover-screen" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/90 p-4 sm:p-6 text-center text-white">
+        <h2 class="text-xl sm:text-3xl text-rose-500 pixel-shadow mb-3">FIN DE LA PARTIDA</h2>
+        <p id="gameover-reason" class="text-[10px] sm:text-xs text-slate-300 max-w-md leading-relaxed mb-4">
+            ¡El calor sevillano o los robots traviesos han detenido a Curro!
+        </p>
+        <div class="bg-slate-800 border-2 border-white rounded-xl p-4 mb-5 text-xs sm:text-sm space-y-2 w-full max-w-xs">
+            <div class="flex justify-between">
+                <span class="text-slate-300">PUNTUACIÓN:</span>
+                <span id="go-score" class="text-yellow-300">0</span>
+            </div>
+            <div class="flex justify-between">
+                <span class="text-slate-300">SELLOS:</span>
+                <span id="go-stamps" class="text-cyan-300">0/5</span>
+            </div>
+        </div>
+        <button id="btn-go-restart" class="retro-btn retro-btn-blue text-xs sm:text-base px-6 py-3 rounded-xl">
+            ↺ INTENTAR DE NUEVO
+        </button>
+    </div>
+
+    <!-- Controles Táctiles en Pantalla (Móviles / Tablets) -->
+    <div id="touch-controls" class="hidden absolute bottom-3 left-3 right-3 z-10 flex items-end justify-between pointer-events-none md:hidden">
+        <!-- Cruceta izquierda / derecha -->
+        <div class="flex gap-3 pointer-events-auto">
+            <button id="touch-left" class="touch-pad w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold active:scale-95" aria-label="Izquierda">
+                ◄
+            </button>
+            <button id="touch-right" class="touch-pad w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold active:scale-95" aria-label="Derecha">
+                ►
+            </button>
+        </div>
+        <!-- Botón de salto -->
+        <div class="pointer-events-auto">
+            <button id="touch-jump" class="touch-pad w-16 h-16 rounded-full flex items-center justify-center text-white text-xs font-bold bg-rose-500/50 border-white" aria-label="Saltar">
+                SALTO
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * CURRO: AVENTURA EN LA EXPO '92
+ * Juego de plataformas 2D retro estilo arcade de los 90.
+ * Incluye motor de física, renderizado pixel-art procedural y sintetizador Web Audio API.
+ */
+
+// ==========================================
+// 1. SISTEMA DE AUDIO RETRO (WEB AUDIO API)
+// ==========================================
+class RetroAudio {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.bgmInterval = null;
+        this.bgmStep = 0;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        const btn = document.getElementById('btn-mute');
+        if (btn) btn.textContent = this.muted ? '🔇' : '🔊';
+        if (this.muted) {
+            this.stopMusic();
+        } else if (gameState === 'PLAYING') {
+            this.startMusic();
+        }
+    }
+
+    playTone(freq, type, duration, vol = 0.12, slideTo = null) {
+        if (this.muted || !this.ctx) return;
+        try {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            if (slideTo) {
+                osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+            }
+            gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+    }
+
+    playJump(isDouble = false) {
+        if (isDouble) {
+            this.playTone(360, 'square', 0.15, 0.1, 680);
+        } else {
+            this.playTone(220, 'square', 0.18, 0.12, 520);
+        }
+    }
+
+    playMistBoost() {
+        this.playTone(300, 'triangle', 0.35, 0.15, 880);
+    }
+
+    playSphere() {
+        this.playTone(587.33, 'square', 0.08, 0.1); // D5
+        setTimeout(() => this.playTone(880, 'square', 0.14, 0.1), 65); // A5
+    }
+
+    playStamp() {
+        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5 E5 G5 C6
+        notes.forEach((n, i) => {
+            setTimeout(() => this.playTone(n, 'square', 0.16, 0.13), i * 80);
+        });
+    }
+
+    playStomp() {
+        this.playTone(180, 'sawtooth', 0.15, 0.15, 60);
+        setTimeout(() => this.playTone(420, 'square', 0.12, 0.1, 600), 60);
+    }
+
+    playHurt() {
+        this.playTone(260, 'sawtooth', 0.25, 0.18, 85);
+    }
+
+    playWin() {
+        this.stopMusic();
+        const melody = [
+            { f: 523.25, d: 0.12, t: 0 },
+            { f: 659.25, d: 0.12, t: 130 },
+            { f: 783.99, d: 0.12, t: 260 },
+            { f: 1046.50, d: 0.25, t: 390 },
+            { f: 783.99, d: 0.12, t: 660 },
+            { f: 1046.50, d: 0.45, t: 800 }
+        ];
+        melody.forEach(m => {
+            setTimeout(() => this.playTone(m.f, 'square', m.d, 0.15), m.t);
+        });
+    }
+
+    playGameOver() {
+        this.stopMusic();
+        const notes = [392.00, 369.99, 349.23, 329.63, 261.63];
+        notes.forEach((n, i) => {
+            setTimeout(() => this.playTone(n, 'sawtooth', 0.22, 0.14), i * 180);
+        });
+    }
+
+    startMusic() {
+        this.stopMusic();
+        if (this.muted) return;
+        // Melodía alegre estilo chiptune años 90 inspirada en el ambiente festivo de Sevilla 92
+        const bassline = [
+            130.81, 164.81, 196.00, 164.81,
+            174.61, 220.00, 261.63, 220.00,
+            196.00, 246.94, 293.66, 246.94,
+            130.81, 196.00, 261.63, 196.00
+        ];
+        const lead = [
+            523.25, 0, 659.25, 587.33,
+            523.25, 440.00, 392.00, 0,
+            440.00, 523.25, 587.33, 659.25,
+            587.33, 0, 493.88, 0
+        ];
+        this.bgmStep = 0;
+        this.bgmInterval = setInterval(() => {
+            if (this.muted || gameState !== 'PLAYING') return;
+            const idx = this.bgmStep % bassline.length;
+            this.playTone(bassline[idx], 'triangle', 0.14, 0.05);
+            if (lead[idx] > 0) {
+                this.playTone(lead[idx], 'square', 0.12, 0.035);
+            }
+            this.bgmStep++;
+        }, 210);
+    }
+
+    stopMusic() {
+        if (this.bgmInterval) {
+            clearInterval(this.bgmInterval);
+            this.bgmInterval = null;
+        }
+    }
+}
+
+const audio = new RetroAudio();
+
+// ==========================================
+// 2. CONFIGURACIÓN DEL LIENZO Y ESTADO
+// ==========================================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Resolución interna fija estilo consola arcade 16-bit (escala perfectamente al contenedor)
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 450;
+canvas.width = GAME_WIDTH;
+canvas.height = GAME_HEIGHT;
+
+const RAINBOW_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6'];
+
+let gameState = 'START'; // START, PLAYING, WIN, GAMEOVER
+let score = 0;
+let lives = 3;
+let timeLeft = 240;
+let timerAccumulator = 0;
+let cameraX = 0;
+let frameCount = 0;
+let particles = [];
+let floatingTexts = [];
+let toastTimeout = null;
+
+// Controles
+const keys = {
+    left: false,
+    right: false,
+    up: false,
+    jumpPressed: false
+};
+
+// ==========================================
+// 3. DISEÑO DEL NIVEL: ISLA DE LA CARTUJA
+// ==========================================
+const LEVEL_WIDTH = 5600;
+const GRAVITY = 0.55;
+
+// Plataformas (suelo, bloques arquitectónicos modernos, pasarelas Expo)
+let platforms = [];
+// Micronizadores de agua (columnas de vapor refrescante que impulsan hacia arriba)
+let mistZones = [];
+// Esferas Expo 92 (monedas/puntos)
+let spheres = [];
+// Los 5 Sellos de Pabellones Emblemáticos
+let stamps = [];
+// Enemigos ("Soles de Calor" y "Robots Futuristas")
+let enemies = [];
+// Meta final: Esfera Bioclimática
+const goal = {
+    x: 5320,
+    y: 230,
+    width: 140,
+    height: 150
+};
+
+function buildLevel() {
+    platforms = [
+        // Tramo 1: Puerta de la Barqueta / Inicio
+        { x: 0, y: 380, w: 950, h: 70, type: 'ground' },
+        { x: 240, y: 295, w: 110, h: 20, type: 'expo_white' },
+        { x: 420, y: 230, w: 120, h: 20, type: 'expo_blue' },
+        { x: 630, y: 280, w: 130, h: 20, type: 'expo_white' },
+        { x: 780, y: 200, w: 110, h: 20, type: 'expo_rainbow' },
+
+        // Tramo 2: Avenida de Europa y Pabellón de España
+        { x: 1030, y: 380, w: 850, h: 70, type: 'ground' },
+        { x: 1120, y: 290, w: 100, h: 20, type: 'expo_white' },
+        { x: 1310, y: 220, w: 150, h: 22, type: 'expo_red' }, // Pabellón de España
+        { x: 1540, y: 275, w: 110, h: 20, type: 'expo_white' },
+        { x: 1710, y: 195, w: 120, h: 20, type: 'expo_blue' },
+
+        // Tramo 3: Lago de España y Pabellón de la Navegación (Pasarelas elevadas)
+        { x: 1960, y: 340, w: 130, h: 20, type: 'expo_wood' },
+        { x: 2160, y: 290, w: 130, h: 20, type: 'expo_wood' },
+        { x: 2360, y: 240, w: 150, h: 22, type: 'expo_blue' }, // Pabellón Navegación
+        { x: 2580, y: 300, w: 120, h: 20, type: 'expo_wood' },
+        { x: 2760, y: 380, w: 900, h: 70, type: 'ground' },
+
+        // Tramo 4: Pabellón del Futuro y Descubrimientos (con micronizadores de vapor)
+        { x: 2920, y: 270, w: 130, h: 20, type: 'expo_white' },
+        { x: 3140, y: 185, w: 160, h: 22, type: 'expo_rainbow' }, // Pabellón Futuro
+        { x: 3390, y: 260, w: 130, h: 20, type: 'expo_white' },
+
+        // Tramo 5: Pabellón de Andalucía y Camino a la Esfera Bioclimática
+        { x: 3750, y: 350, w: 130, h: 20, type: 'expo_green' },
+        { x: 3960, y: 280, w: 130, h: 20, type: 'expo_white' },
+        { x: 4180, y: 210, w: 150, h: 22, type: 'expo_green' }, // Pabellón Andalucía
+        { x: 4420, y: 280, w: 120, h: 20, type: 'expo_white' },
+        { x: 4620, y: 380, w: 980, h: 70, type: 'ground' }, // Explanada final
+        { x: 4780, y: 290, w: 110, h: 20, type: 'expo_blue' },
+        { x: 4960, y: 230, w: 110, h: 20, type: 'expo_rainbow' }
+    ];
+
+    // Zonas de vapor refrescante (Micronizadores Expo 92)
+    mistZones = [
+        { x: 965, y: 210, w: 48, h: 170, boost: -13.5 },
+        { x: 1895, y: 210, w: 48, h: 170, boost: -13.5 },
+        { x: 3065, y: 170, w: 50, h: 210, boost: -14.5 },
+        { x: 3675, y: 200, w: 50, h: 180, boost: -14.0 },
+        { x: 4555, y: 210, w: 48, h: 170, boost: -13.5 }
+    ];
+
+    // Los 5 Sellos Oficiales de Pabellones
+    stamps = [
+        { id: 1, name: 'PABELLÓN DE ESPAÑA', x: 1370, y: 175, color: '#ef4444', collected: false },
+        { id: 2, name: 'PAB. DE LA NAVEGACIÓN', x: 2420, y: 195, color: '#0284c7', collected: false },
+        { id: 3, name: 'PABELLÓN DEL FUTURO', x: 3205, y: 140, color: '#8b5cf6', collected: false },
+        { id: 4, name: 'PAB. DESCUBRIMIENTOS', x: 3440, y: 215, color: '#f97316', collected: false },
+        { id: 5, name: 'PABELLÓN DE ANDALUCÍA', x: 4240, y: 165, color: '#16a34a', collected: false }
+    ];
+
+    // Esferas Expo 92 coleccionables
+    spheres = [];
+    const sphereCoords = [
+        [270, 260], [310, 260], [450, 195], [490, 195], [660, 245], [700, 245], [820, 165],
+        [1150, 255], [1230, 340], [1270, 340], [1570, 240], [1740, 160], [1780, 160],
+        [2010, 305], [2210, 255], [2620, 265], [2850, 340], [2890, 340], [2960, 235],
+        [3320, 340], [3360, 340], [3800, 315], [4010, 245], [4460, 245],
+        [4810, 255], [4850, 255], [4990, 195], [5030, 195], [5140, 340], [5180, 340], [5220, 340]
+    ];
+    sphereCoords.forEach((pt, idx) => {
+        spheres.push({
+            x: pt[0],
+            y: pt[1],
+            radius: 10,
+            color: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+            collected: false,
+            bobOffset: idx * 0.5
+        });
+    });
+
+    // Enemigos: Soles de Calor ("Calor de Sevilla") y Robots Futuristas Expo
+    enemies = [
+        { type: 'sun', x: 520, y: 344, w: 34, h: 34, vx: -1.6, minX: 380, maxX: 880, alive: true, bounce: 0 },
+        { type: 'robot', x: 1450, y: 342, w: 34, h: 38, vx: 1.8, minX: 1100, maxX: 1800, alive: true },
+        { type: 'sun', x: 1650, y: 344, w: 34, h: 34, vx: -2.0, minX: 1200, maxX: 1830, alive: true, bounce: 1.5 },
+        { type: 'robot', x: 2950, y: 342, w: 34, h: 38, vx: 2.1, minX: 2800, maxX: 3580, alive: true },
+        { type: 'sun', x: 3400, y: 344, w: 34, h: 34, vx: -2.2, minX: 2850, maxX: 3600, alive: true, bounce: 0.7 },
+        { type: 'robot', x: 4850, y: 342, w: 34, h: 38, vx: -2.3, minX: 4680, maxX: 5200, alive: true },
+        { type: 'sun', x: 5080, y: 344, w: 34, h: 34, vx: 2.0, minX: 4700, maxX: 5230, alive: true, bounce: 2.1 }
+    ];
+}
+
+// ==========================================
+// 4. PERSONAJE JUGABLE: CURRO
+// ==========================================
+const curro = {
+    x: 80,
+    y: 300,
+    w: 36,
+    h: 54,
+    vx: 0,
+    vy: 0,
+    speed: 4.4,
+    jumpPower: -11.2,
+    grounded: false,
+    jumpsUsed: 0,
+    maxJumps: 2,
+    facing: 1, // 1 derecha, -1 izquierda
+    animFrame: 0,
+    invulnerable: 0,
+    flapTimer: 0
+};
+
+function resetCurro() {
+    curro.x = 80;
+    curro.y = 300;
+    curro.vx = 0;
+    curro.vy = 0;
+    curro.grounded = false;
+    curro.jumpsUsed = 0;
+    curro.facing = 1;
+    curro.invulnerable = 0;
+    curro.flapTimer = 0;
+    cameraX = 0;
+}
+
+// ==========================================
+// 5. FUNCIONES DE DIBUJO PIXEL-ART RETRO
+// ==========================================
+
+function drawBackground() {
+    // Cielo azul soleado de Sevilla con degradado retro
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+    skyGrad.addColorStop(0, '#0284c7');
+    skyGrad.addColorStop(0.55, '#38bdf8');
+    skyGrad.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    // Sol radiante de Sevilla
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(680 - cameraX * 0.03, 75, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(680 - cameraX * 0.03, 75, 32, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Nubes pixel-art lentas
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    for (let i = 0; i < 12; i++) {
+        const cx = ((i * 340 - cameraX * 0.12) % (GAME_WIDTH + 300) + (GAME_WIDTH + 300)) % (GAME_WIDTH + 300) - 150;
+        const cy = 45 + (i % 3) * 32;
+        ctx.fillRect(cx, cy, 64, 16);
+        ctx.fillRect(cx + 12, cy - 10, 40, 12);
+        ctx.fillRect(cx + 22, cy - 16, 20, 8);
+    }
+
+    // HORIZONTE ICÓNICO DE LA EXPO '92 (Parallax medio)
+    const pFactor = 0.25;
+
+    // 1. Puente del Alamillo (arpa blanca inclinada iconica)
+    const alamilloX = 260 - (cameraX * pFactor) % 1600;
+    drawAlamilloBridge(alamilloX, 380);
+    drawAlamilloBridge(alamilloX + 1600, 380);
+
+    // 2. Torre Banesto / Mirador Expo 92 y Cohete Ariane
+    const towerX = 760 - (cameraX * pFactor) % 1600;
+    drawExpoTowers(towerX, 380);
+    drawExpoTowers(towerX + 1600, 380);
+
+    // 3. Pabellones futuristas blancos y palmeras en segundo plano (Parallax cercano)
+    const fgFactor = 0.45;
+    for (let i = 0; i < 14; i++) {
+        const bx = i * 320 - (cameraX * fgFactor);
+        if (bx > -250 && bx < GAME_WIDTH + 250) {
+            // Silueta de pabellón moderno
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(bx, 290, 140, 90);
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillRect(bx + 15, 270, 110, 20);
+            // Techo piramidal o curvo
+            ctx.fillStyle = '#7dd3fc';
+            ctx.beginPath();
+            ctx.moveTo(bx - 10, 290);
+            ctx.lineTo(bx + 70, 245);
+            ctx.lineTo(bx + 150, 290);
+            ctx.fill();
+
+            // Palmera sevillana
+            drawPalmTree(bx + 175, 380);
+        }
+    }
+
+    // 4. Telecabinas de la Expo cruzando el cielo
+    const cableY = 115;
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, cableY);
+    ctx.lineTo(GAME_WIDTH, cableY + 18);
+    ctx.stroke();
+
+    for (let c = 0; c < 4; c++) {
+        const cabX = ((c * 260 + frameCount * 0.7 - cameraX * 0.3) % (GAME_WIDTH + 120) + (GAME_WIDTH + 120)) % (GAME_WIDTH + 120) - 60;
+        const cabY = cableY + (cabX / GAME_WIDTH) * 18;
+        // Soporte
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(cabX + 10, cabY, 3, 12);
+        // Cabina colorida Expo
+        ctx.fillStyle = RAINBOW_COLORS[c % RAINBOW_COLORS.length];
+        ctx.fillRect(cabX, cabY + 12, 24, 15);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(cabX + 3, cabY + 14, 18, 7);
+    }
+
+    // Agua del Guadalquivir / Lago de España en los huecos inferiores
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(0, 415, GAME_WIDTH, 35);
+    ctx.fillStyle = '#38bdf8';
+    for (let w = 0; w < GAME_WIDTH; w += 40) {
+        const waveOffset = Math.sin((w + frameCount * 2) * 0.05) * 3;
+        ctx.fillRect(w, 418 + waveOffset, 24, 3);
+    }
+}
+
+function drawAlamilloBridge(x, baseY) {
+    ctx.save();
+    // Tablero del puente
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x - 120, baseY - 35, 320, 8);
+    // Pilón inclinado característico hacia atrás (58 grados)
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(x + 120, baseY - 35);
+    ctx.lineTo(x + 210, baseY - 210);
+    ctx.stroke();
+
+    // Tirantes blancos
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i <= 7; i++) {
+        ctx.beginPath();
+        ctx.moveTo(x + 120 + i * 11, baseY - 35 - i * 22);
+        ctx.lineTo(x - 100 + i * 28, baseY - 35);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawExpoTowers(x, baseY) {
+    // Torre Banesto / Mirador con esfera superior
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(x, baseY - 190, 12, 190);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + 2, baseY - 190, 4, 190);
+    // Mirador circular
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.arc(x + 6, baseY - 195, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Cohete Ariane 4 junto al Pabellón del Futuro
+    const rx = x + 90;
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(rx, baseY - 145, 14, 145);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(rx - 2, baseY - 145);
+    ctx.lineTo(rx + 7, baseY - 170);
+    ctx.lineTo(rx + 16, baseY - 145);
+    ctx.fill();
+    // Propulsores laterales
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(rx - 5, baseY - 50, 5, 50);
+    ctx.fillRect(rx + 14, baseY - 50, 5, 50);
+}
+
+function drawPalmTree(x, baseY) {
+    // Tronco
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(x, baseY - 85, 8, 85);
+    ctx.fillStyle = '#b45309';
+    for (let y = baseY - 80; y < baseY; y += 12) {
+        ctx.fillRect(x + 2, y, 4, 6);
+    }
+    // Hojas verdes
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(x - 24, baseY - 92, 56, 8);
+    ctx.fillRect(x - 18, baseY - 100, 44, 8);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(x - 28, baseY - 86, 14, 10);
+    ctx.fillRect(x + 22, baseY - 86, 14, 10);
+}
+
+function drawPlatforms() {
+    platforms.forEach(p => {
+        if (p.x + p.w < cameraX - 50 || p.x > cameraX + GAME_WIDTH + 50) return;
+
+        if (p.type === 'ground') {
+            // Pavimento moderno de la Isla de la Cartuja
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(p.x, p.y, p.w, p.h);
+            // Bordillo superior blanco y franja azul Expo
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(p.x, p.y, p.w, 8);
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(p.x, p.y + 8, p.w, 6);
+            // Baldosas pixel-art
+            ctx.fillStyle = '#cbd5e1';
+            for (let bx = p.x; bx < p.x + p.w; bx += 32) {
+                ctx.fillRect(bx, p.y + 18, 2, p.h - 18);
+            }
+        } else {
+            // Plataformas arquitectónicas temáticas
+            let mainColor = '#ffffff';
+            let trimColor = '#0284c7';
+            if (p.type === 'expo_blue') { mainColor = '#38bdf8'; trimColor = '#ffffff'; }
+            if (p.type === 'expo_red') { mainColor = '#ef4444'; trimColor = '#facc15'; }
+            if (p.type === 'expo_green') { mainColor = '#22c55e'; trimColor = '#ffffff'; }
+            if (p.type === 'expo_wood') { mainColor = '#d97706'; trimColor = '#fef3c7'; }
+
+            ctx.fillStyle = mainColor;
+            ctx.fillRect(p.x, p.y, p.w, p.h);
+
+            if (p.type === 'expo_rainbow') {
+                const segW = p.w / 5;
+                RAINBOW_COLORS.forEach((col, i) => {
+                    ctx.fillStyle = col;
+                    ctx.fillRect(p.x + i * segW, p.y, segW + 1, p.h);
+                });
+            }
+
+            // Borde pixel-art
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(p.x, p.y, p.w, p.h);
+
+            // Detalle luminoso superior
+            ctx.fillStyle = trimColor;
+            ctx.fillRect(p.x + 2, p.y + 2, p.w - 4, 4);
+        }
+    });
+}
+
+function drawMistZones() {
+    mistZones.forEach(m => {
+        if (m.x + m.w < cameraX - 50 || m.x > cameraX + GAME_WIDTH + 50) return;
+
+        // Boquilla micronizadora en la base
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(m.x + m.w / 2 - 10, m.y + m.h - 10, 20, 10);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(m.x + m.w / 2 - 6, m.y + m.h - 14, 12, 4);
+
+        // Partículas ascendentes de vapor frío Expo '92
+        for (let i = 0; i < 14; i++) {
+            const progress = ((frameCount * 2.5 + i * 17) % m.h) / m.h;
+            const py = m.y + m.h - 14 - progress * (m.h - 14);
+            const spread = Math.sin(progress * 6 + i) * (8 + progress * 14);
+            const px = m.x + m.w / 2 + spread;
+            const size = 4 + (1 - progress) * 5;
+
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.75 * (1 - progress)})`;
+            ctx.fillRect(px - size / 2, py - size / 2, size, size);
+        }
+    });
+}
+
+function drawSpheres() {
+    spheres.forEach(s => {
+        if (s.collected) return;
+        if (s.x < cameraX - 40 || s.x > cameraX + GAME_WIDTH + 40) return;
+
+        const bobY = s.y + Math.sin(frameCount * 0.08 + s.bobOffset) * 4;
+
+        // Aura brillante
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.beginPath();
+        ctx.arc(s.x, bobY, s.radius + 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Esfera de color
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, bobY, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Reflejo pixel-art
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(s.x - 4, bobY - 4, 4, 4);
+    });
+}
+
+function drawStamps() {
+    stamps.forEach(st => {
+        if (st.collected) return;
+        if (st.x < cameraX - 50 || st.x > cameraX + GAME_WIDTH + 50) return;
+
+        const bobY = st.y + Math.sin(frameCount * 0.07) * 5;
+
+        // Destello dorado giratorio
+        ctx.save();
+        ctx.translate(st.x, bobY);
+
+        // Marco del Sello de Pasaporte Expo 92
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-16, -16, 32, 32);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(-16, -16, 32, 32);
+
+        // Interior temático del pabellón
+        ctx.fillStyle = st.color;
+        ctx.fillRect(-11, -11, 22, 22);
+
+        // Estrella central blanca
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-3, -7, 6, 14);
+        ctx.fillRect(-7, -3, 14, 6);
+
+        ctx.restore();
+    });
+}
+
+function drawEnemies() {
+    enemies.forEach(en => {
+        if (!en.alive) return;
+        if (en.x < cameraX - 50 || en.x > cameraX + GAME_WIDTH + 50) return;
+
+        if (en.type === 'sun') {
+            // Enemigo: "El Calor de Sevilla" (Sol saltarín travieso)
+            const jumpOffset = Math.abs(Math.sin(frameCount * 0.09 + en.bounce)) * 12;
+            const ey = en.y - jumpOffset;
+
+            // Rayos del sol
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(en.x - 3, ey + 12, en.w + 6, 10);
+            ctx.fillRect(en.x + 12, ey - 3, 10, en.h + 6);
+
+            // Cuerpo circular naranja/amarillo
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(en.x + 3, ey + 3, en.w - 6, en.h - 6);
+            ctx.strokeStyle = '#9a3412';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(en.x + 3, ey + 3, en.w - 6, en.h - 6);
+
+            // Gafas de sol oscuras retro
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(en.x + 6, ey + 11, 9, 6);
+            ctx.fillRect(en.x + 19, ey + 11, 9, 6);
+            ctx.fillRect(en.x + 15, ey + 12, 4, 2);
+            // Boca enfadada
+            ctx.fillRect(en.x + 12, ey + 22, 10, 3);
+        } else {
+            // Enemigo: Robot Futurista Descontrolado
+            const walk = Math.floor(frameCount / 8) % 2;
+            // Antena
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(en.x + 15, en.y - 6, 4, 6);
+            // Cabeza y torso metálico
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(en.x + 4, en.y, en.w - 8, en.h - 8);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(en.x + 4, en.y, en.w - 8, en.h - 8);
+
+            // Visor rojo
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(en.x + 8, en.y + 7, en.w - 16, 6);
+            // Ruedas/patas
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(en.x + 6, en.y + en.h - 8, 8, 8 - walk * 2);
+            ctx.fillRect(en.x + en.w - 14, en.y + en.h - 8, 8, 8 - (1 - walk) * 2);
+        }
+    });
+}
+
+function drawGoal() {
+    // Meta Final: Gran Esfera Bioclimática de la Expo 92
+    const cx = goal.x + goal.width / 2;
+    const cy = goal.y + 78;
+    const radius = 64;
+
+    // Plataforma base de la Esfera
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(goal.x + 10, goal.y + 135, goal.width - 20, 15);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(goal.x + 10, goal.y + 135, goal.width - 20, 15);
+
+    // Estructura geodésica naranja/blanca icónica
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brillo interior azul/blanco
+    ctx.fillStyle = '#fdba74';
+    ctx.beginPath();
+    ctx.arc(cx - 12, cy - 12, radius * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Retícula geodésica
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
+
+    // Bandera arcoíris EXPO '92 en la cima
+    const poleX = cx;
+    const poleTop = cy - radius - 42;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(poleX - 2, poleTop, 4, 42);
+
+    const wave = Math.sin(frameCount * 0.12) * 3;
+    RAINBOW_COLORS.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(poleX + 2, poleTop + i * 5 + (i > 2 ? wave * 0.4 : 0), 34, 5);
+    });
+}
+
+/**
+ * Dibuja a CURRO fiel al diseño geométrico original de Heinz Edelmann (Expo '92):
+ * - Silueta blanca formada por arcos de circunferencia puros (cabeza, cuello y cuerpo)
+ * - Patas grandes y anchas de elefante con base curva
+ * - Cresta formada por 5 arcos de circunferencia que nacen directamente desde el
+ *   contorno superior/trasero de la cabeza y se proyectan hacia arriba y atrás
+ * - Pico largo y cónico dividido en franjas horizontales arcoíris
+ */
+function drawCurro() {
+    // Parpadeo si es invulnerable tras recibir daño
+    if (curro.invulnerable > 0 && Math.floor(frameCount / 4) % 2 === 0) return;
+
+    ctx.save();
+    // Centrar en Curro y voltear según dirección
+    ctx.translate(curro.x + curro.w / 2, curro.y + curro.h / 2);
+    ctx.scale(curro.facing, 1);
+
+    const walkCycle = curro.grounded && Math.abs(curro.vx) > 0.2
+        ? Math.sin(frameCount * 0.35) * 4
+        : 0;
+    const jumpSquash = !curro.grounded ? -2 : 0;
+    // Ligero movimiento dinámico de la cresta al correr o saltar
+    const crestSway = !curro.grounded
+        ? (curro.vy < 0 ? -0.1 : 0.12)
+        : Math.sin(frameCount * 0.35) * 0.04;
+
+    const headX = 1;
+    const headY = -13 + jumpSquash;
+    const headR = 11.5;
+
+    // 1. CRESTA DE CURRO: 5 ARCOS DE CIRCUNFERENCIA QUE NACEN DE LA CABEZA
+    // Cada arco tiene su punto inicial anclado sobre el contorno superior-posterior de la cabeza
+    // y se abre hacia arriba y hacia atrás en forma de abanico curvo.
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(crestSway);
+
+    // Definición de los 5 arcos (de atrás/abajo hacia adelante/arriba): azul, verde, amarillo, naranja, rojo
+    // Calculamos el centro (cx, cy) para que el ángulo inicial `startAngle` pase exactamente por el
+    // contorno de la cabeza blanca (radio ~10.5px desde (0,0)), garantizando que nazcan de ella.
+    const crestArcs = [
+        { color: '#3b82f6', anchorAngle: -Math.PI * 0.78, radius: 13.5, start: -Math.PI * 0.05, end: -Math.PI * 0.62, sweep: true },
+        { color: '#22c55e', anchorAngle: -Math.PI * 0.70, radius: 15.5, start: -Math.PI * 0.02, end: -Math.PI * 0.60, sweep: true },
+        { color: '#eab308', anchorAngle: -Math.PI * 0.62, radius: 17.5, start: 0.02,            end: -Math.PI * 0.58, sweep: true },
+        { color: '#f97316', anchorAngle: -Math.PI * 0.54, radius: 19.0, start: 0.06,            end: -Math.PI * 0.55, sweep: true },
+        { color: '#ef4444', anchorAngle: -Math.PI * 0.46, radius: 20.5, start: 0.10,            end: -Math.PI * 0.52, sweep: true }
+    ];
+
+    crestArcs.forEach((arc) => {
+        // Punto exacto dentro del borde superior/trasero de la cabeza blanca donde nace el arco
+        const anchorDist = headR - 1.5;
+        const ax = Math.cos(arc.anchorAngle) * anchorDist;
+        const ay = Math.sin(arc.anchorAngle) * anchorDist;
+
+        // Centro de la circunferencia tal que (ax, ay) está en el ángulo `arc.start`
+        const cx = ax - Math.cos(arc.start) * arc.radius;
+        const cy = ay - Math.sin(arc.start) * arc.radius;
+
+        // Contorno oscuro para definición estilo dibujo animado / arcade
+        ctx.beginPath();
+        ctx.arc(cx, cy, arc.radius, arc.start, arc.end, arc.sweep);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4.6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Trazo principal de color vivo Expo '92
+        ctx.beginPath();
+        ctx.arc(cx, cy, arc.radius, arc.start, arc.end, arc.sweep);
+        ctx.strokeStyle = arc.color;
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+    });
+
+    ctx.restore();
+
+    // 2. PATAS GRANDES DE ELEFANTE (blancas con arcos inferiores característicos)
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+
+    // Pata trasera
+    ctx.beginPath();
+    ctx.moveTo(-11 - walkCycle, 10);
+    ctx.lineTo(-12 - walkCycle, 25);
+    ctx.arc(-6.5 - walkCycle, 25, 5.5, Math.PI, 0, true);
+    ctx.lineTo(-1 - walkCycle, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Pata delantera
+    ctx.beginPath();
+    ctx.moveTo(1 + walkCycle, 10);
+    ctx.lineTo(0 + walkCycle, 25);
+    ctx.arc(6 + walkCycle, 25, 6, Math.PI, 0, true);
+    ctx.lineTo(12 + walkCycle, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. SILUETA BLANCA GEOMÉTRICA DE CURRO (arcos de circunferencia para cabeza y cuerpo)
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+
+    // Cuerpo redondeado inferior mediante arco y cabeza circular bien definida
+    ctx.beginPath();
+    ctx.arc(0, 3 + jumpSquash, 14.5, -Math.PI * 0.25, Math.PI * 1.25, false);
+    ctx.arc(headX, headY, headR, Math.PI * 0.82, Math.PI * 0.18, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. PICO LARGO Y CÓNICO DIVIDIDO EN FRANJAS HORIZONTALES ARCOÍRIS
+    const beakStartX = 9.5;
+    const beakTopY = -18.5 + jumpSquash;
+    const stripeH = 2.4;
+
+    RAINBOW_COLORS.forEach((col, i) => {
+        const y0 = beakTopY + i * stripeH;
+        const topWidth = 22.5 - Math.abs(2 - i) * 2.5;
+        const botWidth = 22.5 - Math.abs(2 - (i + 0.8)) * 2.5;
+
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(beakStartX, y0);
+        ctx.lineTo(beakStartX + topWidth, y0 + 0.5);
+        ctx.lineTo(beakStartX + botWidth, y0 + stripeH);
+        ctx.lineTo(beakStartX, y0 + stripeH);
+        ctx.closePath();
+        ctx.fill();
+    });
+
+    // Contorno negro limpio del pico cónico con punta ligeramente redondeada por arco
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(beakStartX, beakTopY);
+    ctx.lineTo(beakStartX + 22, beakTopY + 5);
+    ctx.arc(beakStartX + 22, beakTopY + 6, 1.2, -Math.PI / 2, Math.PI / 2, false);
+    ctx.lineTo(beakStartX, beakTopY + 12);
+    ctx.closePath();
+    ctx.stroke();
+
+    // 5. OJO EXPRESIVO DE CURRO (arco circular limpio)
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(5, -16 + jumpSquash, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    // Brillo en el ojo
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(5.8, -17 + jumpSquash, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6. ALITA LATERAL GEOMÉTRICA (formada por arcos de circunferencia)
+    const wingAngle = curro.flapTimer > 0
+        ? Math.sin(frameCount * 0.9) * 0.8
+        : walkCycle * 0.06;
+
+    ctx.save();
+    ctx.translate(-3, 0 + jumpSquash);
+    ctx.rotate(wingAngle);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-2, 3, 7, Math.PI * 0.15, Math.PI * 1.15, false);
+    ctx.arc(-2, 1, 5.5, Math.PI * 1.15, Math.PI * 0.15, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+}
+
+// ==========================================
+// 6. PARTÍCULAS Y TEXTOS FLOTANTES
+// ==========================================
+function spawnParticles(x, y, colors, count = 10) {
+    for (let i = 0; i < count; i++) {
+        particles.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.8) * 6,
+            size: 3 + Math.random() * 4,
+            color: colors[i % colors.length],
+            life: 25 + Math.random() * 15
+        });
+    }
+}
+
+function addFloatingText(x, y, text, color = '#ffffff') {
+    floatingTexts.push({
+        x,
+        y,
+        text,
+        color,
+        life: 45
+    });
+}
+
+function showStampToast(stampName) {
+    const toast = document.getElementById('stamp-toast');
+    if (!toast) return;
+    toast.innerHTML = `★ SELLO CONSEGUIDO:<br><span class="text-white">${stampName}</span>`;
+    toast.classList.remove('hidden');
+    if (toastTimeout) clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+        toast.classList.add('hidden');
+    }, 2200);
+}
+
+// ==========================================
+// 7. FÍSICA Y LÓGICA DE JUEGO
+// ==========================================
+function rectIntersect(r1, r2) {
+    return (
+        r1.x < r2.x + r2.w &&
+        r1.x + r1.w > r2.x &&
+        r1.y < r2.y + r2.h &&
+        r1.y + r1.h > r2.y
+    );
+}
+
+function updateHUD() {
+    document.getElementById('hud-score').textContent = String(score).padStart(5, '0');
+    document.getElementById('hud-time').textContent = Math.max(0, Math.ceil(timeLeft));
+    const collectedCount = stamps.filter(s => s.collected).length;
+    document.getElementById('hud-stamps').textContent = `${collectedCount}/5`;
+
+    const livesContainer = document.getElementById('hud-lives');
+    livesContainer.innerHTML = '';
+    for (let i = 0; i < 3; i++) {
+        const heart = document.createElement('span');
+        heart.textContent = i < lives ? '❤️' : '🖤';
+        heart.className = 'text-xs sm:text-sm';
+        livesContainer.appendChild(heart);
+    }
+}
+
+function handleJump() {
+    if (gameState !== 'PLAYING') return;
+    if (curro.grounded) {
+        curro.vy = curro.jumpPower;
+        curro.grounded = false;
+        curro.jumpsUsed = 1;
+        audio.playJump(false);
+        spawnParticles(curro.x + curro.w / 2, curro.y + curro.h, ['#ffffff', '#bae6fd'], 6);
+    } else if (curro.jumpsUsed < curro.maxJumps) {
+        // Doble salto con aleteo arcoíris de Curro
+        curro.vy = curro.jumpPower * 0.92;
+        curro.jumpsUsed++;
+        curro.flapTimer = 18;
+        audio.playJump(true);
+        spawnParticles(curro.x + curro.w / 2, curro.y + curro.h / 2, RAINBOW_COLORS, 10);
+    }
+}
+
+function hurtCurro() {
+    if (curro.invulnerable > 0) return;
+    lives--;
+    audio.playHurt();
+    spawnParticles(curro.x + curro.w / 2, curro.y + curro.h / 2, ['#ef4444', '#ffffff'], 14);
+    updateHUD();
+
+    if (lives <= 0) {
+        triggerGameOver('¡Te has quedado sin vidas en la Isla de la Cartuja!');
+    } else {
+        curro.invulnerable = 90;
+        curro.vy = -7;
+    }
+}
+
+function triggerWin() {
+    if (gameState === 'WIN') return;
+    gameState = 'WIN';
+    audio.playWin();
+    const timeBonus = Math.max(0, Math.ceil(timeLeft)) * 10;
+    const collectedCount = stamps.filter(s => s.collected).length;
+    const stampBonus = collectedCount * 200;
+    score += timeBonus + stampBonus;
+    updateHUD();
+
+    document.getElementById('win-score').textContent = score;
+    document.getElementById('win-stamps').textContent = `${collectedCount}/5`;
+    document.getElementById('win-bonus').textContent = `+${timeBonus + stampBonus}`;
+    document.getElementById('win-screen').classList.remove('hidden');
+    document.getElementById('touch-controls').classList.add('hidden');
+}
+
+function triggerGameOver(reason) {
+    if (gameState === 'GAMEOVER') return;
+    gameState = 'GAMEOVER';
+    audio.playGameOver();
+    const collectedCount = stamps.filter(s => s.collected).length;
+
+    document.getElementById('gameover-reason').textContent = reason;
+    document.getElementById('go-score').textContent = score;
+    document.getElementById('go-stamps').textContent = `${collectedCount}/5`;
+    document.getElementById('gameover-screen').classList.remove('hidden');
+    document.getElementById('touch-controls').classList.add('hidden');
+}
+
+function update() {
+    frameCount++;
+    if (gameState !== 'PLAYING') return;
+
+    // Temporizador
+    timerAccumulator += 1 / 60;
+    if (timerAccumulator >= 1) {
+        timerAccumulator -= 1;
+        timeLeft--;
+        updateHUD();
+        if (timeLeft <= 0) {
+            triggerGameOver('¡Se acabó el tiempo para recorrer la Expo 92!');
+            return;
+        }
+    }
+
+    if (curro.invulnerable > 0) curro.invulnerable--;
+    if (curro.flapTimer > 0) curro.flapTimer--;
+
+    // Movimiento horizontal
+    if (keys.left) {
+        curro.vx = -curro.speed;
+        curro.facing = -1;
+    } else if (keys.right) {
+        curro.vx = curro.speed;
+        curro.facing = 1;
+    } else {
+        curro.vx *= 0.78;
+        if (Math.abs(curro.vx) < 0.1) curro.vx = 0;
+    }
+
+    curro.x += curro.vx;
+
+    // Límites del mapa
+    if (curro.x < 0) curro.x = 0;
+    if (curro.x > LEVEL_WIDTH - curro.w) curro.x = LEVEL_WIDTH - curro.w;
+
+    // Gravedad y movimiento vertical
+    curro.vy += GRAVITY;
+    if (curro.vy > 14) curro.vy = 14;
+    curro.y += curro.vy;
+    curro.grounded = false;
+
+    // Colisión con plataformas (aterrizaje desde arriba)
+    platforms.forEach(p => {
+        const withinX = curro.x + curro.w - 6 > p.x && curro.x + 6 < p.x + p.w;
+        const prevBottom = curro.y + curro.h - curro.vy;
+        const currBottom = curro.y + curro.h;
+
+        if (withinX && curro.vy >= 0 && prevBottom <= p.y + 8 && currBottom >= p.y) {
+            curro.y = p.y - curro.h;
+            curro.vy = 0;
+            curro.grounded = true;
+            curro.jumpsUsed = 0;
+        }
+    });
+
+    // Interacción con micronizadores de vapor Expo 92
+    mistZones.forEach(m => {
+        if (rectIntersect(curro, m)) {
+            if (curro.vy > m.boost) {
+                curro.vy = m.boost;
+                curro.grounded = false;
+                curro.jumpsUsed = 1;
+                if (frameCount % 12 === 0) {
+                    audio.playMistBoost();
+                    spawnParticles(curro.x + curro.w / 2, curro.y + curro.h, ['#ffffff', '#38bdf8'], 6);
+                }
+            }
+        }
+    });
+
+    // Caída al agua del lago / río Guadalquivir
+    if (curro.y > GAME_HEIGHT + 10) {
+        lives--;
+        audio.playHurt();
+        updateHUD();
+        if (lives <= 0) {
+            triggerGameOver('¡Curro se ha dado un chapuzón en el Lago de España!');
+            return;
+        } else {
+            // Reaparecer en zona segura cercana
+            curro.x = Math.max(80, curro.x - 160);
+            curro.y = 140;
+            curro.vy = 0;
+            curro.invulnerable = 90;
+        }
+    }
+
+    // Recoger Esferas Expo 92
+    spheres.forEach(s => {
+        if (s.collected) return;
+        const dx = (curro.x + curro.w / 2) - s.x;
+        const dy = (curro.y + curro.h / 2) - s.y;
+        if (Math.hypot(dx, dy) < s.radius + 20) {
+            s.collected = true;
+            score += 50;
+            audio.playSphere();
+            spawnParticles(s.x, s.y, [s.color, '#ffffff'], 8);
+            addFloatingText(s.x - 12, s.y - 10, '+50', '#fef08a');
+            updateHUD();
+        }
+    });
+
+    // Recoger Sellos de Pabellones
+    stamps.forEach(st => {
+        if (st.collected) return;
+        const dx = (curro.x + curro.w / 2) - st.x;
+        const dy = (curro.y + curro.h / 2) - st.y;
+        if (Math.hypot(dx, dy) < 34) {
+            st.collected = true;
+            score += 250;
+            audio.playStamp();
+            spawnParticles(st.x, st.y, RAINBOW_COLORS, 18);
+            addFloatingText(st.x - 24, st.y - 16, '¡SELLO! +250', '#fde047');
+            showStampToast(st.name);
+            updateHUD();
+        }
+    });
+
+    // Actualizar y comprobar colisión con Enemigos
+    enemies.forEach(en => {
+        if (!en.alive) return;
+        en.x += en.vx;
+        if (en.x <= en.minX || en.x + en.w >= en.maxX) {
+            en.vx *= -1;
+        }
+
+        if (rectIntersect(curro, en)) {
+            const curroBottom = curro.y + curro.h;
+            // Si Curro cae desde arriba sobre el enemigo, lo derrota
+            if (curro.vy > 0 && curroBottom - curro.vy <= en.y + 16) {
+                en.alive = false;
+                curro.vy = -9.5; // Rebote
+                curro.jumpsUsed = 1;
+                score += 150;
+                audio.playStomp();
+                spawnParticles(en.x + en.w / 2, en.y + en.h / 2, ['#facc15', '#f97316', '#ffffff'], 14);
+                addFloatingText(en.x, en.y - 10, '+150', '#38bdf8');
+                updateHUD();
+            } else {
+                hurtCurro();
+            }
+        }
+    });
+
+    // Comprobar llegada a la Meta Final (Esfera Bioclimática)
+    const goalBox = { x: goal.x + 25, y: goal.y + 20, w: goal.width - 50, h: goal.height - 20 };
+    if (rectIntersect(curro, goalBox)) {
+        spawnParticles(goal.x + goal.width / 2, goal.y + 60, RAINBOW_COLORS, 35);
+        triggerWin();
+        return;
+    }
+
+    // Cámara suave siguiendo a Curro
+    const targetCamX = curro.x - GAME_WIDTH * 0.35;
+    cameraX += (targetCamX - cameraX) * 0.12;
+    if (cameraX < 0) cameraX = 0;
+    if (cameraX > LEVEL_WIDTH - GAME_WIDTH) cameraX = LEVEL_WIDTH - GAME_WIDTH;
+
+    // Actualizar partículas
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.15;
+        p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Actualizar textos flotantes
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y -= 0.8;
+        ft.life--;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    // 1. Fondo y paisaje de la Expo 92
+    drawBackground();
+
+    // 2. Elementos del mundo desplazados por la cámara
+    ctx.save();
+    ctx.translate(-Math.floor(cameraX), 0);
+
+    drawPlatforms();
+    drawMistZones();
+    drawGoal();
+    drawSpheres();
+    drawStamps();
+    drawEnemies();
+    drawCurro();
+
+    // Partículas
+    particles.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+    });
+
+    // Textos flotantes de puntos
+    ctx.font = '10px "Press Start 2P", monospace';
+    floatingTexts.forEach(ft => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+    });
+
+    ctx.restore();
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+// ==========================================
+// 8. INICIO Y CONTROLES DE USUARIO
+// ==========================================
+function startNewGame() {
+    audio.init();
+    score = 0;
+    lives = 3;
+    timeLeft = 240;
+    timerAccumulator = 0;
+    particles = [];
+    floatingTexts = [];
+
+    buildLevel();
+    resetCurro();
+    updateHUD();
+
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('win-screen').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('touch-controls').classList.remove('hidden');
+
+    gameState = 'PLAYING';
+    audio.startMusic();
+}
+
+// Eventos de teclado
+window.addEventListener('keydown', (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', ' '].includes(e.key)) {
+        e.preventDefault();
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+        if (!keys.jumpPressed) {
+            keys.jumpPressed = true;
+            handleJump();
+        }
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+        keys.jumpPressed = false;
+    }
+});
+
+// Botones de interfaz
+document.getElementById('btn-start').addEventListener('click', startNewGame);
+document.getElementById('btn-win-restart').addEventListener('click', startNewGame);
+document.getElementById('btn-go-restart').addEventListener('click', startNewGame);
+document.getElementById('btn-mute').addEventListener('click', () => {
+    audio.init();
+    audio.toggleMute();
+});
+
+// Controles táctiles para móvil/tablet
+function bindTouchButton(id, onPress, onRelease) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const start = (e) => {
+        e.preventDefault();
+        el.classList.add('active');
+        onPress();
+    };
+    const end = (e) => {
+        e.preventDefault();
+        el.classList.remove('active');
+        onRelease();
+    };
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('touchend', end, { passive: false });
+    el.addEventListener('touchcancel', end, { passive: false });
+    el.addEventListener('mousedown', start);
+    el.addEventListener('mouseup', end);
+    el.addEventListener('mouseleave', end);
+}
+
+bindTouchButton('touch-left', () => { keys.left = true; }, () => { keys.left = false; });
+bindTouchButton('touch-right', () => { keys.right = true; }, () => { keys.right = false; });
+bindTouchButton('touch-jump', () => { handleJump(); }, () => {});
+
+// Inicialización en ventana cargada
+window.onload = function () {
+    buildLevel();
+    resetCurro();
+    gameLoop();
+};
+</script>
+</body>
+</html>
